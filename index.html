@@ -2099,7 +2099,13 @@ function qrDraw(cv,text){let q;for(const e of ['M','L']){try{q=qrcode(0,e);q.add
  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))x.fillRect((c+m)*s,(r+m)*s,s,s);return true}
 function lanDiag(pc){const cs=d=>{if(!d||!d.sdp)return '—';const c=d.sdp.split(/\r?\n/).filter(l=>l.startsWith('a=candidate:')).map(l=>{const f=l.split(' ');return(f[7]||'?')+' '+(f[4]||'?')+' '+(f[2]||'')});return c.length?c.join(', '):LT('нет адресов','no addresses')};
  try{return `conn=${pc.connectionState} ice=${pc.iceConnectionState} · ${LT('этот','this')}: ${cs(pc.localDescription)} · ${LT('другой','other')}: ${cs(pc.remoteDescription)}`}catch(e){return ''}}
-const lanDiagP=pc=>`<details class="lanman"><summary>${LT('Подробности для Claude','Details for Claude')}</summary><p class="mute" style="font:12px/1.4 monospace;word-break:break-all">${esc(lanDiag(pc))}</p></details>`;
+function lanHint(pc){const ips=d=>d&&d.sdp?d.sdp.split(/\r?\n/).filter(l=>l.startsWith('a=candidate:')).map(l=>l.split(' ')[4]||''):[];
+ const vpn=x=>/^198\.(18|19)\./.test(x),lan=x=>/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(x)||/\.local$/.test(x);
+ const out=[];[[ips(pc.localDescription),LT('этом телефоне','this phone'),LT('Этот телефон','This phone')],[ips(pc.remoteDescription),LT('другом телефоне','the other phone'),LT('Другой телефон','The other phone')]].forEach(([a,w,W])=>{if(!a.length)return;
+  if(a.some(vpn))out.push(LT(`На ${w} включён VPN — выключите его (в настройках или в приложении VPN) и попробуйте снова.`,`A VPN is on on ${w} — turn it off and try again.`));
+  else if(!a.some(lan))out.push(LT(`${W} не виден в сети Wi-Fi: похоже, он сам раздаёт точку доступа или не подключён к ней. Пусть хозяином стола будет телефон, который подключён к точке доступа, а не раздаёт её.`,`${W} is not visible on the Wi-Fi: it is probably sharing the hotspot itself or not connected to it. Let a phone that joined the hotspot be the table host.`))});
+ return out.length?`<ul class="note">${out.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`:''}
+const lanDiagP=pc=>lanHint(pc)+`<details class="lanman"><summary>${LT('Подробности для Claude','Details for Claude')}</summary><p class="mute" style="font:12px/1.4 monospace;word-break:break-all">${esc(lanDiag(pc))}</p></details>`;
 /* камера */
 async function camOn(){if(LAN.stream)return LAN.stream;if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('nocam');LAN.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});return LAN.stream}
 function camOff(){if(LAN.stopScan){LAN.stopScan();LAN.stopScan=null}if(LAN.stream){LAN.stream.getTracks().forEach(t=>t.stop());LAN.stream=null}}

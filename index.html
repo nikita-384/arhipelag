@@ -2097,6 +2097,9 @@ const gather=pc=>new Promise(r=>{if(pc.iceGatheringState==='complete')return r()
 function qrDraw(cv,text){let q;for(const e of ['M','L']){try{q=qrcode(0,e);q.addData(text,'Byte');q.make();break}catch(x){q=null}}if(!q)return false;
  const n=q.getModuleCount(),m=4,s=Math.max(2,Math.floor(720/(n+m*2)));cv.width=cv.height=(n+m*2)*s;const x=cv.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,cv.width,cv.height);x.fillStyle='#000';
  for(let r=0;r<n;r++)for(let c=0;c<n;c++)if(q.isDark(r,c))x.fillRect((c+m)*s,(r+m)*s,s,s);return true}
+function lanDiag(pc){const cs=d=>{if(!d||!d.sdp)return '—';const c=d.sdp.split(/\r?\n/).filter(l=>l.startsWith('a=candidate:')).map(l=>{const f=l.split(' ');return(f[7]||'?')+' '+(f[4]||'?')+' '+(f[2]||'')});return c.length?c.join(', '):LT('нет адресов','no addresses')};
+ try{return `conn=${pc.connectionState} ice=${pc.iceConnectionState} · ${LT('этот','this')}: ${cs(pc.localDescription)} · ${LT('другой','other')}: ${cs(pc.remoteDescription)}`}catch(e){return ''}}
+const lanDiagP=pc=>`<details class="lanman"><summary>${LT('Подробности для Claude','Details for Claude')}</summary><p class="mute" style="font:12px/1.4 monospace;word-break:break-all">${esc(lanDiag(pc))}</p></details>`;
 /* камера */
 async function camOn(){if(LAN.stream)return LAN.stream;if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('nocam');LAN.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false});return LAN.stream}
 function camOff(){if(LAN.stopScan){LAN.stopScan();LAN.stopScan=null}if(LAN.stream){LAN.stream.getTracks().forEach(t=>t.stop());LAN.stream=null}}
@@ -2128,13 +2131,14 @@ function lanServe(pc,ch){const W=new Map(),peer={pc,ch};let send=null;
 async function lanInvite(){if(LAN.inv){try{LAN.inv.pc.close()}catch(e){}LAN.inv=null}
  const pc=new RTCPeerConnection(ICE),ch=pc.createDataChannel('arx',{ordered:true});lanServe(pc,ch);await pc.setLocalDescription(await pc.createOffer());await gather(pc);
  LAN.inv={pc,code:await sdpPack(pc.localDescription)};return LAN.inv}
-async function lanAccept(code){const inv=LAN.inv;if(!inv)throw new Error('noinv');await inv.pc.setRemoteDescription(await sdpUnpack(code,'answer'));LAN.inv=null}
+async function lanAccept(code){const inv=LAN.inv;if(!inv)throw new Error('noinv');await inv.pc.setRemoteDescription(await sdpUnpack(code,'answer'));LAN.lastpc=inv.pc;LAN.inv=null}
 /* гость */
 async function lanAnswer(code){if(LAN.gpc){try{LAN.gpc.close()}catch(e){}}const pc=new RTCPeerConnection(ICE);LAN.gpc=pc;
  pc.ondatachannel=e=>{const ch=e.channel;let db=null;const send=lanWire(ch,m=>{if(m.t==='hi'&&/^[a-z0-9]{6}$/.test(m.code||'')){lanEnter('guest',db);LAN.cli=db;lanClose();NET.myName=(($('nm0')&&$('nm0').value)||PROF.name||'').trim().slice(0,16)||LT('Игрок','Player');
   joinRoom(m.code).then(()=>setTimeout(()=>{if(NET.lan==='guest'&&NET.code===m.code)takeSeat()},700));notify(LT('Подключено к хозяину!','Connected to the host!'))}else if(db)db._msg(m)});db=lanClientDb(send);
   const lost=()=>{if(LAN.gpc!==pc||NET.lan!=='guest')return;notify(LT('Связь с хозяином потеряна. Проверьте Wi-Fi и нажмите «Переподключиться к хозяину».','Lost the host. Check Wi-Fi and tap “Reconnect to host”.'));lanBtn()};
   ch.onclose=lost;pc.addEventListener('connectionstatechange',()=>{if(['failed','disconnected'].includes(pc.connectionState))lost()})};
+ pc.addEventListener('connectionstatechange',()=>{if(pc.connectionState==='failed'&&LAN.gpc===pc&&NET.lan!=='guest'&&!$('lanm').hidden)lanFrame(`<p class="note">${LT('Телефоны не соединились. Проверьте, что оба подключены к одной точке доступа (Wi-Fi), и попробуйте снова.','The phones did not connect. Make sure both are on the same hotspot (Wi-Fi) and try again.')}</p><div class="row"><button type="button" class="pri" data-a="lanjoin">${LT('Сканировать снова','Scan again')}</button></div>${lanDiagP(pc)}`)});
  await pc.setRemoteDescription(await sdpUnpack(code,'offer'));await pc.setLocalDescription(await pc.createAnswer());await gather(pc);return sdpPack(pc.localDescription)}
 /* окно подключения */
 function lanOpen(){$('lanm').hidden=false;document.body.classList.add('lanopen')}
@@ -2153,7 +2157,7 @@ async function lanStep(k,x){
   qrDraw($('lanqr'),inv.code);return}
  if(k==='hscan'){const v=$('lanv');v.hidden=false;try{await scanInto(v,t=>lanStep('hgot',t))}catch(e){v.hidden=true;v.insertAdjacentHTML('afterend',lanCamErr(e))}return}
  if(k==='hgot'){camOff();lanFrame(`<p class="mute">${LT('Соединяем телефоны…','Connecting the phones…')}</p>`);try{await lanAccept(x)}catch(e){lanFrame(`<p class="note">${LT('Это не ответ на ваше приглашение. Начните заново.','That is not an answer to your invite. Start again.')}</p><div class="row"><button type="button" class="pri" data-a="lanadd">${LT('Новое приглашение','New invite')}</button></div>`);return}
-  LAN.tmo=setTimeout(()=>{if(!$('lanm').hidden&&!$('landlg').querySelector('.lanok'))lanFrame(`<p class="note">${LT('Телефоны не соединились. Проверьте, что оба подключены к одной точке доступа (Wi-Fi), и попробуйте снова.','The phones did not connect. Make sure both are on the same hotspot (Wi-Fi) and try again.')}</p><div class="row"><button type="button" class="pri" data-a="lanadd">${LT('Попробовать снова','Try again')}</button></div>`)},15000);return}
+  LAN.tmo=setTimeout(()=>{if(!$('lanm').hidden&&!$('landlg').querySelector('.lanok'))lanFrame(`<p class="note">${LT('Телефоны не соединились. Проверьте, что оба подключены к одной точке доступа (Wi-Fi), и попробуйте снова.','The phones did not connect. Make sure both are on the same hotspot (Wi-Fi) and try again.')}</p><div class="row"><button type="button" class="pri" data-a="lanadd">${LT('Попробовать снова','Try again')}</button></div>${LAN.lastpc?lanDiagP(LAN.lastpc):''}`)},15000);return}
  if(k==='ok'){clearTimeout(LAN.tmo);if($('lanm').hidden)return;lanFrame(`<p class="lanok">✅ ${LT('Игрок подключён!','Player connected!')}</p><div class="row"><button type="button" class="pri" data-a="lanadd">${LT('Подключить ещё','Connect another')}</button><button type="button" data-a="lanclose">${LT('Готово','Done')}</button></div>`);camOff();return}
  if(k==='guest0'){lanOpen();lanFrame(`<p>${LT('Подключитесь к точке доступа хозяина (Wi-Fi) и наведите камеру на QR-код на его экране.','Join the host’s hotspot (Wi-Fi) and point the camera at the QR code on their screen.')}</p><video id="lanv" class="lanv" playsinline muted></video>${lanManual('lanmang')}`);
   try{await scanInto($('lanv'),t=>lanStep('ggot',t))}catch(e){$('lanv').hidden=true;$('lanv').insertAdjacentHTML('afterend',lanCamErr(e))}return}
